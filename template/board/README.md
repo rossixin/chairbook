@@ -57,3 +57,14 @@ and if the file changed since, `close` refuses to overwrite — it appends a
 conflict note under "This session's output" instead, and exits non-zero so
 the caller notices.
 "现在到哪了"和"下一步"是**当前状态指针**，不是日志——跟账本、交接单的日志不同，它们不需要历史。真正的竞争只有一种：同一天有人（老板或另一个 agent）也动了同一个项目。`board open` 打印文件的 mtime，传回 `board close --expect <mtime>`；如果文件在这之间被改过，`close` 不会覆盖，而是在"本轮产出"下追加一条冲突记录，并以非零退出码提醒调用方。
+
+## Log compaction — "This session's output" does not grow forever
+
+"This session's output" is append-only, so without a cap it would eventually
+dominate the context an agent loads on every `board open`/`board close`. Each
+`board close` keeps only the most recent 20 entries inline; older ones are
+moved **verbatim** (nothing is deleted) to `board/_archive/<project>.md`,
+which no agent reads unless it explicitly needs project history. When the
+board file says "(earlier entries archived — see board/_archive/...)", that
+is where the rest of the log lives.
+"本轮产出"是只追加的，不加限制的话迟早会在每次 `board open`/`board close` 时占满 agent 的上下文。每次 `board close` 只在正文保留最近 20 条，更早的记录**原文不改**地搬进 `board/_archive/<project>.md`（不会被删除），agent 默认不会读它，除非确实需要查项目历史。看板文件里出现"(earlier entries archived — see board/_archive/...)"时，更早的记录就在那个归档文件里。

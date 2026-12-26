@@ -5,7 +5,7 @@
 // Any agent that can read files can join. Agents propose; the owner approves.
 // 任何能读文件的 Agent 都能接入；Agent 只提议，人拍板。
 //
-// Zero dependencies. Node 18+. Plain Markdown on disk. MIT (pending).
+// Zero dependencies. Node 18+. Plain Markdown on disk. MIT.
 //
 //   chairbook init [dir]                      scaffold a workspace
 //   chairbook start [--write]                 the start-of-session card (≈500 words): five questions + open handoffs + pending proposals + lessons
