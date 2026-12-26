@@ -1,0 +1,8 @@
+{
+  "owner": "Mira",
+  "leaseHours": 2,
+  "ollama": {
+    "host": "http://127.0.0.1:11434",
+    "model": "bge-m3"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "chairbook",
+  "version": "0.2.0",
+  "description": "One shared notebook for all your AIs — local Markdown memory, handoffs, project boards & owner approval across Claude, ChatGPT, Doubao, CLI or GUI agents. Zero dependencies.",
+  "type": "module",
+  "bin": {
+    "chairbook": "bin/chairbook.mjs"
+  },
+  "files": [
+    "bin",
+    "template",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node test/smoke.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "keywords": [
+    "agents",
+    "agent-memory",
+    "multi-agent",
+    "memory",
+    "handoff",
+    "mcp",
+    "claude-code",
+    "codex",
+    "kiro",
+    "obsidian",
+    "local-first",
+    "human-in-the-loop",
+    "governance"
+  ],
+  "author": "rossixin",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rossixin/chairbook.git"
+  },
+  "homepage": "https://github.com/rossixin/chairbook#readme",
+  "bugs": {
+    "url": "https://github.com/rossixin/chairbook/issues"
+  }
+}

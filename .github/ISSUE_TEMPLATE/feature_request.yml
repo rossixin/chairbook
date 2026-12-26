@@ -1,0 +1,37 @@
+name: Feature / integration request
+description: A new agent integration, command, human-friendly view or rule
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Which AI setup do you use?
+      options:
+        - Web / desktop chat only (no terminal)
+        - IDE or desktop agent apps
+        - Terminal / CLI agents
+        - A mix of CLI and graphical tools
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The human problem
+      description: What were you trying to get done as a person, and what breaks when you switch agents today? Plain scenarios help us most.
+      placeholder: "e.g. When I switch from Claude to Doubao to finish a market research report, it forgets my style rules and I lose track of which draft is final…"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change (optional — we can design it together)
+      description: If you have an idea for how it should work, sketch it here. No need to write code.
+  - type: dropdown
+    id: principle
+    attributes:
+      label: Does it keep "agents propose, the chair decides"?
+      options:
+        - "Yes - agents still only propose"
+        - "No - it needs a design discussion"
+    validations:
+      required: true

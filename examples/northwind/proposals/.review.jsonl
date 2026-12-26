@@ -1,0 +1,2 @@
+{"at":"2026-12-24T10:47:55.658Z","file":"2026-12-24-claude-code-The-date-library-par.md","item":1,"decision":"yes","id":"E-0002","kind":"lesson","text":"The date library parses \"2026-12-18\" as UTC midnight; always pass the café timezone explicitly or sl…"}
+{"at":"2026-12-24T10:47:55.661Z","file":"2026-12-24-claude-code-The-date-library-par.md","item":2,"decision":"no","id":null,"kind":"preference","text":"Mira prefers the conclusion first, details after."}

@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// Smoke test: plays a two-agent day for a fictional team (Northwind Studio) end to end.
+//   node test/smoke.mjs                 run in a temp dir, print results, exit 1 on any failure
+//   node test/smoke.mjs --keep <dir>    keep the resulting workspace (used to build examples/northwind)
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BIN = path.join(ROOT, 'bin', 'chairbook.mjs');
+const keepIdx = process.argv.indexOf('--keep');
+const W = keepIdx > 0 ? path.resolve(process.argv[keepIdx + 1]) : fs.mkdtempSync(path.join(os.tmpdir(), 'chairbook-'));
+if (keepIdx > 0) { fs.rmSync(W, { recursive: true, force: true }); fs.mkdirSync(W, { recursive: true }); }
+let fail = 0; const log = [];
+function b(args, { expect = 0, input, label } = {}) {
+  const r = spawnSync(process.execPath, [BIN, ...args], { cwd: W, encoding: 'utf8', input, env: { ...process.env, CHAIRBOOK_HOME: W } });
+  const ok = r.status === expect; if (!ok) fail += 1;
+  log.push(`${ok ? 'PASS' : 'FAIL'}  ${label || args.join(' ').slice(0, 70)}  (exit ${r.status}${ok ? '' : `, want ${expect}`})`);
+  if (!ok || process.env.VERBOSE) log.push(`${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`.trim().split('\n').map((l) => `      ${l}`).join('\n'));
+  return r;
+}
+const assert = (cond, label) => { if (!cond) fail += 1; log.push(`${cond ? 'PASS' : 'FAIL'}  ${label}`); };
+
+b(['init', W, '--owner', 'Mira'], { label: 'init' });
+fs.writeFileSync(path.join(W, 'ROADMAP.md'), `# Roadmap
+
+## Doing
+- Main line: ship the v1 booking widget for the Lisbon café chain
+- Side: tidy the design system
+
+## Done so far
+- Customer interviews (12) · data model · API skeleton
+
+## Blocked on
+- Payment provider sandbox keys — waiting on the client
+
+## Next
+- Mira: chase the sandbox keys; agents: finish the slot-picker UI
+
+## Not doing
+- No native mobile app in v1; no multi-currency until v2
+`);
+b(['add', '--kind', 'fact', '--source', 'kickoff call 2026-12-01', '--body', 'The client wants bookings to close 2 hours before the slot starts.'], { label: 'owner adds a fact' });
+b(['propose', '--tool', 'claude-code', '--kind', 'lesson', '--source', 'session 2026-12-18 slot-picker', '--body', 'The date library parses "2026-12-18" as UTC midnight; always pass the café timezone explicitly or slots shift a day.',
+  '--kind', 'preference', '--origin', 'agent-inferred', '--source', 'Mira asked twice for conclusions first', '--body', 'Mira prefers the conclusion first, details after.'], { label: 'agent proposes 2 items' });
+b(['propose', '--tool', 'kiro', '--kind', 'fact', '--source', 'x', '--body', 'token is sk-abcdefghijklmnopqrstuvwx'], { expect: 3, label: 'secret in a proposal is refused' });
+b(['propose', '--tool', 'kiro', ...Array.from({ length: 6 }, (_, i) => ['--kind', 'fact', '--source', 's', '--body', `item ${i}`]).flat()], { expect: 2, label: 'more than 5 items is refused' });
+b(['add', '--kind', 'preference', '--source', 'x', '--body', 'no origin'], { expect: 2, label: 'preference without origin is refused' });
+
+b(['review', '--list'], { label: 'review --list' });
+b(['review', '--export'], { label: 'review --export' });
+const cl = fs.readdirSync(path.join(W, 'proposals')).find((f) => f.startsWith('checklist-'));
+const clp = path.join(W, 'proposals', cl);
+let t = fs.readFileSync(clp, 'utf8'); let n = 0;
+t = t.replace(/^- \[ \]/gm, () => (n++ === 0 ? '- [x]' : '- [n]'));
+fs.writeFileSync(clp, t);
+b(['review', '--apply', clp, '--dry-run'], { label: 'review --apply --dry-run' });
+assert(!fs.readFileSync(path.join(W, 'memory', 'ledger.md'), 'utf8').includes('E-0002'), 'dry-run wrote nothing');
+b(['review', '--apply', clp], { label: 'owner approves 1, rejects 1' });
+const ledger = fs.readFileSync(path.join(W, 'memory', 'ledger.md'), 'utf8');
+assert(ledger.includes('## E-0002') && ledger.includes('approved: Mira'), 'approved item is in the ledger with the owner as approver');
+assert(!ledger.includes('conclusion first'), 'rejected item is not in the ledger');
+assert(fs.readdirSync(path.join(W, 'proposals')).some((f) => f.endsWith('.receipt.md')), 'receipt written next to the proposal');
+b(['review', '--list'], { label: 'nothing left to review' });
+
+b(['handoff', 'new', '--by', 'claude-code', '--title', 'Slot picker UI', '--goal', 'Customers pick a 30-min slot on mobile', '--next', 'Wire the timezone fix into SlotGrid, then run the e2e test', '--todo', 'timezone fix', '--todo', 'e2e test', '--files', 'src/SlotGrid.tsx'], { label: 'agent A opens a handoff' });
+b(['handoff', 'claim', 'Slot picker', '--by', 'kiro'], { expect: 3, label: 'agent B is warned: A touched it minutes ago' });
+b(['handoff', 'claim', 'Slot picker', '--by', 'kiro', '--force'], { label: 'agent B claims after confirming A stopped' });
+b(['handoff', 'update', 'Slot picker', '--by', 'kiro', '--done', 'timezone fix', '--next', 'Run the e2e test (npm run e2e)'], { label: 'agent B moves it forward' });
+b(['handoff', 'update', 'Slot picker', '--by', 'kiro', '--log', 'key sk-abcdefghijklmnopqrstuvwx'], { expect: 3, label: 'secret in a handoff is refused' });
+b(['handoff', 'new', '--by', 'kiro', '--title', 'Payment sandbox', '--goal', 'Test card payments', '--next', 'Wait for sandbox keys from the client', '--block', 'client has not sent the keys'], { label: 'blocked handoff' });
+
+const s = b(['start'], { label: 'start card' });
+const c = s.stdout;
+assert(c.includes('booking widget') && c.includes('Slot picker UI') && c.includes('Run the e2e test') && c.includes('timezone'), 'card has the five questions, the open handoff with its next step, and the lesson');
+assert(c.indexOf('Slot picker UI') < c.indexOf('Payment sandbox'), 'active work is listed before blocked work');
+b(['start', '--write'], { label: 'start --write' });
+assert(fs.existsSync(path.join(W, 'CARD.md')), 'CARD.md exists for agents that cannot run commands');
+b(['recall', 'timezone', 'mistake'], { label: 'recall finds the lesson' });
+b(['check'], { label: 'ledger check' });
+
+// ── board: the daily status page, layered on top of the above ──
+const bl1 = b(['board', 'list'], { label: 'board list (empty)' });
+assert(!/README/.test(bl1.stdout), 'board list ignores board/README.md');
+b(['board', 'init', '--project', 'Booking Widget', '--dpath', 'D:\\data\\booking-widget'], { label: 'board init' });
+b(['board', 'init', '--project', 'Booking Widget'], { expect: 2, label: 'board init refuses to overwrite an existing project' });
+const open1 = b(['board', 'open', '--project', 'Booking Widget'], { label: 'board open (fresh project)' });
+assert(open1.stdout.includes('nothing yet'), 'fresh project has nothing in any section yet');
+const mtimeMatch = /snapshot mtime (\d+(?:\.\d+)?)/.exec(open1.stdout);
+assert(!!mtimeMatch, 'open prints a snapshot mtime to use for conflict detection');
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'claude-code', '--now', 'Slot picker UI wired, e2e passing', '--next', 'Ship to staging', '--link', '[[2026-12-23-slot-picker-done]]'],
+  { label: 'board close writes now/next/link' });
+const bp = path.join(W, 'board', 'Booking-Widget.md');
+const boardText = fs.readFileSync(bp, 'utf8');
+assert(boardText.includes('Slot picker UI wired') && boardText.includes('Ship to staging') && boardText.includes('2026-12-23-slot-picker-done'), 'board page has the new state and a linked output, not inline prose');
+assert(boardText.includes("Owner's word"), "board page keeps the owner's-word section intact");
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--expect', mtimeMatch[1], '--now', 'should not land'],
+  { expect: 3, label: 'board close refuses a stale --expect (file changed since that mtime)' });
+const afterStale = fs.readFileSync(bp, 'utf8');
+assert(afterStale.includes('Slot picker UI wired'), 'stale close did not clobber "where things stand"');
+assert(afterStale.includes('CONFLICT'), 'stale close left a conflict note instead of silently dropping the write');
+const open2 = b(['board', 'open', '--project', 'Booking Widget'], { label: 'board open (after a write)' });
+const mtime2 = /snapshot mtime (\d+(?:\.\d+)?)/.exec(open2.stdout);
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--expect', mtime2[1], '--now', 'Slot picker demo-ready', '--next', 'Prep the demo'], { label: 'board close with the fresh --expect succeeds' });
+assert(fs.readFileSync(bp, 'utf8').includes('Slot picker demo-ready'), 'fresh close replaces where things stand');
+// the owner may write any markdown in Owner's word, including a "## " heading — it must survive an agent's close
+fs.writeFileSync(bp, fs.readFileSync(bp, 'utf8').replace("## Owner's word\n", "## Owner's word\n2026-12-24 · 先做 A\n\n## 我的补充要求\n- 不要动这个标题\n"));
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--now', 'Slot picker demo-ready', '--next', 'Prep the demo, after A'], { label: 'board close after the owner wrote a heading' });
+const afterOwn = fs.readFileSync(bp, 'utf8');
+assert(afterOwn.includes('## 我的补充要求') && afterOwn.includes('不要动这个标题') && afterOwn.includes('先做 A'), "a '## ' heading inside Owner's word survives a close");
+
+// "This session's output" is append-only and would grow forever — it must compact
+for (let i = 1; i <= 25; i += 1) {
+  b(['board', 'close', '--project', 'Booking Widget', '--by', 'claude-code', '--link', `log-entry-${String(i).padStart(2, '0')}`],
+    { label: i === 1 ? 'board close appends many log entries (compaction setup)' : undefined });
+}
+const compactedText = fs.readFileSync(bp, 'utf8');
+const archiveFile = path.join(W, 'board', '_archive', 'Booking-Widget.md');
+assert(fs.existsSync(archiveFile), 'board log compaction created an archive file once the log grew past the cap');
+const archiveText = fs.existsSync(archiveFile) ? fs.readFileSync(archiveFile, 'utf8') : '';
+assert(archiveText.includes('log-entry-01') && !compactedText.includes('log-entry-01'), 'oldest log entries moved to the archive file, not left in the board file');
+assert(compactedText.includes('log-entry-25'), 'most recent log entry stays inline in the board file');
+assert(compactedText.includes('earlier entries archived'), 'board file points to the archive when entries were moved out');
+const outputSection = compactedText.split("## This session's output")[1] || '';
+assert((outputSection.match(/^- /gm) || []).length <= 20, 'board file keeps at most the configured cap of log entries inline');
+const blAfter = b(['board', 'list'], { label: 'board list still ignores the _archive folder' });
+assert(!/_archive/.test(blAfter.stdout), 'board list does not treat the archive folder as a project');
+const s2 = b(['start'], { label: 'start card lists boards' });
+assert(s2.stdout.includes('## Boards') && s2.stdout.includes('Booking-Widget'), 'start card now shows the board list');
+b(['handoff', 'update', 'Slot picker', '--by', 'kiro', '--status', 'activ'], { expect: 2, label: 'a misspelled handoff status is refused, not silently dropped from the list' });
+b(['board', 'close', '--project', 'No Such Project', '--by', 'kiro', '--now', 'x'], { expect: 2, label: 'board close on an unknown project is refused, not guessed' });
+b(['board', 'open', '--project', 'No Such Project'], { expect: 2, label: 'board open on an unknown project is refused, not guessed' });
+
+console.log(log.join('\n'));
+console.log(`\n${fail ? `✗ ${fail} failure(s)` : '✓ all passed'}  — workspace: ${W}`);
+process.exit(fail ? 1 : 0);

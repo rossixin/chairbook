@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question / General chat / 随便聊聊 (Discussions)
+    url: https://github.com/rossixin/chairbook/discussions
+    about: Open-ended questions, setup help and friendly discussion. No terminal required.
+  - name: Share how you switch between AIs (非程序员工作流征集)
+    url: https://github.com/rossixin/chairbook/issues/8
+    about: Tell us how you move work between ChatGPT, Claude, Doubao, Kiro or coding tools — plain words only.
