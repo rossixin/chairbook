@@ -30,15 +30,14 @@ Chairbook 做的事非常简单：**在你电脑上建一个普通文件夹，�
 
 ### 路线 A（最省心，推荐给 90% 的人）：让「会干活的 AI」帮你搭好
 
-你只需要做一件事：先在自己电脑上装好 **Node.js 18 以上版本**（去 [nodejs.org](https://nodejs.org) 下载 LTS 版，一路点下一步即可；git 一般装 Claude Code 等工具时已经有了，没有的话让 AI 提醒你装）。
+你只需要做一件事：先在自己电脑上装好 **Node.js 18 以上版本**（去 [nodejs.org](https://nodejs.org) 下载 LTS 版，一路点下一步即可）。
 
 然后，打开你常用的**能操作电脑/终端的 AI**（比如 Claude Code、Codex、Kiro、Qoder、WorkBuddy，或豆包办公里能执行命令的助手），把下面这段话**原封不动复制发给它**：
 
 ```text
 请帮我安装并初始化一个开源工具 chairbook（仓库地址：https://github.com/rossixin/chairbook），它是一个放在本地文件夹里的 Markdown 记忆与交接手册，不需要服务器和数据库。请按下面的步骤帮我操作，遇到报错先停下来告诉我，不要擅自改系统其他配置：
-1. 在我指定的目录（如果你不确定放哪，先问我）执行 git clone https://github.com/rossixin/chairbook.git，进入目录后用 npm link 把 chairbook 命令装好（如果不方便全局安装，就直接用 node <仓库路径>/bin/chairbook.mjs 调用）。
-2. 为我的工作手册建一个独立文件夹并初始化：chairbook init my-workspace --owner "我的称呼"（文件夹名用英文，owner 可以问我想怎么称呼）。
-3. 进入该文件夹运行 chairbook start --write，确认生成了 CARD.md。
+1. 在我指定的目录（如果你不确定放哪，先问我）执行 npx chairbook init my-workspace --owner "我的称呼" 初始化工作手册（文件夹名用英文，owner 可以问我想怎么称呼）。如果 npx 用不了，就改成 npm install -g chairbook 安装后再执行 chairbook init。
+2. 进入该文件夹运行 npx chairbook start --write，确认生成了 CARD.md。
 4. 告诉我在后续对话里我应该怎么让你遵守里面的 AGENTS.md 规则：开工先跑 chairbook start，收工把值得记的结论用 chairbook propose 提提案，不要直接改 memory/ledger.md，也不要碰 board/ 里的 Owner's word 区块。
 5. 最后用人话向我演示一次：怎么把一个没做完的小任务写成一张交接单（chairbook handoff new），以及我怎么在电脑上查看和批准提案。
 ```

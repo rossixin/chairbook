@@ -2,8 +2,8 @@
 
 Tracked as issues; this file is the one-page view. Each item links to its GitHub issue for discussion and claiming.
 
-## Before public launch
-- Publish (or reserve) the npm package name so `npx chairbook` works out of the box ([#7](https://github.com/rossixin/chairbook/issues/7))
+## Shipped
+- npm package `chairbook` published — `npx chairbook init` works out of the box ([#7](https://github.com/rossixin/chairbook/issues/7))
 
 ## v0.2 — make it easy to start (for coders AND non-coders)
 - Hook recipes for Kiro CLI, Claude Code and Codex (start card on session start) ([#1](https://github.com/rossixin/chairbook/issues/1))

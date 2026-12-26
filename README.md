@@ -41,21 +41,15 @@ chairbook replaces that messenger with **one ordinary folder of plain Markdown f
 
 ## Try it in 2 minutes (works today)
 
-**Prerequisite:** [Node.js 18+](https://nodejs.org) and git.
-
-`chairbook` is not published on npm yet (tracked in [#7](https://github.com/rossixin/chairbook/issues/7)), so install from this repository for now — these commands work right now:
+**Prerequisite:** [Node.js 18+](https://nodejs.org).
 
 ```bash
-git clone https://github.com/rossixin/chairbook.git
-cd chairbook
-npm link          # optional: puts `chairbook` on your PATH (you can also call `node bin/chairbook.mjs` directly)
-
-chairbook init my-workspace --owner "Mira"
+npx chairbook init my-workspace --owner "Mira"
 cd my-workspace
-chairbook start --write    # generates CARD.md, your shareable start card
+npx chairbook start --write    # generates CARD.md, your shareable start card
 ```
 
-Once `chairbook` is published to npm ([#7](https://github.com/rossixin/chairbook/issues/7)), `npx chairbook init my-workspace` will work without cloning. We will update this section the moment it is live — we never point you at a command that fails.
+Prefer a permanent command? Run `npm install -g chairbook`, then use `chairbook` directly. The package is published on npm as [`chairbook`](https://www.npmjs.com/package/chairbook).
 
 ### Connect your AIs (CLI, IDE or plain web chat)
 
@@ -151,19 +145,17 @@ Version `0.2.0`, MIT licensed, zero dependencies. Extracted from a real personal
 4. **全是普通文件，永远不会被平台锁死**
    没有服务器、没有数据库、不要账号，文件全是普通 Markdown 文本。你可以用记事本、Obsidian、VS Code 打开，也可以用 Syncthing 或你自己的网盘同步到手机和另一台电脑（同步配置参考：[Syncthing 三端同步指南](docs/SYNCTHING_SETUP.md)）。
 
-### 快速上手（今天就能跑通）
+### 快速上手（两分钟跑通）
 
-准备：装好 [Node.js 18+](https://nodejs.org) 和 git。`chairbook` 还没发布到 npm（进度见 [#7](https://github.com/rossixin/chairbook/issues/7)），所以请先用下面方式安装：
+准备：装好 [Node.js 18+](https://nodejs.org)。
 
 ```bash
-git clone https://github.com/rossixin/chairbook.git
-cd chairbook
-npm link          # 可选：把 chairbook 命令加入系统 PATH；也可以直接用 node bin/chairbook.mjs 调用
-
-chairbook init my-workspace --owner "你的名字"
+npx chairbook init my-workspace --owner "你的名字"
 cd my-workspace
-chairbook start --write    # 生成开工卡 CARD.md
+npx chairbook start --write    # 生成开工卡 CARD.md
 ```
+
+想装成常驻命令就跑 `npm install -g chairbook`，之后直接用 `chairbook`。包已发布在 npm：[chairbook](https://www.npmjs.com/package/chairbook)。
 
 接入各种 AI：
 - **能跑命令的 Agent（Claude Code、Codex、Kiro CLI 等）**：初始化时已经自动生成了 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`，里面告诉 AI 怎么开工读卡、收工提提案、更新交接单和看板。把这些规则指给你的工具即可（各工具自动注入 hook 方案见 [#1](https://github.com/rossixin/chairbook/issues/1)）。
