@@ -7,6 +7,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/demo.svg" alt="chairbook start — a short briefing card answering five questions" width="900">
+</p>
+
 You use one AI for thinking, another because its quota ran out, another for code — and maybe a desktop app that can't even touch a terminal. **Every time you switch, you become the copy-paste messenger.**
 
 chairbook replaces that messenger with **one ordinary folder of plain Markdown files on your own disk**. No server, no database, no account, zero npm dependencies (Node 18+). Any AI that can read a file can join.
