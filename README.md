@@ -1,6 +1,6 @@
-# chairbook — one shared notebook for all your AIs
+# chairbook — shared local memory and a project brain for all your AIs
 
-**Any agent that can read a file picks up where the last one stopped — Claude, ChatGPT, Doubao, Kimi, Kiro, Cursor, Codex or a terminal agent — without re-telling your story, losing half-finished work, or letting an AI rewrite your preferences behind your back.**
+**Shared local memory for any AI agent — a plain-Markdown brain holding project boards, handoffs and approved memories, so Claude, ChatGPT, Doubao, Kimi, Kiro, Cursor, Codex or a terminal agent can pick up where the last one stopped without re-telling your story, losing half-finished work, or letting an AI rewrite your preferences behind your back.**
 
 > **Agents propose, the chair decides.** AI 提议，你拍板。
 > [中文说明](#中文) · [不懂命令行也能用 / For non-programmers](docs/FOR-NON-PROGRAMMERS.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
@@ -129,7 +129,7 @@ Version `0.2.0`, MIT licensed, zero dependencies. Extracted from a real personal
 
 ### 一句话说明
 
-**chairbook 是一本放在你自己电脑硬盘上、所有 AI 共用的「工作手册」。** 周一用 Claude 写方案，周二换豆包改表格，周三开终端里的编程 Agent 做原型。换 AI 的时候，你不用再把背景、偏好、做到哪了重新讲一遍，也不用担心 AI 偷偷把自己的猜测当成你说过的规矩。
+**chairbook 是一块放在你自己电脑硬盘上、所有 AI 共用的「本地记忆大脑」。** 一个普通 Markdown 文件夹里装着你的项目看板、交接单和经你拍板才入库的长期记忆。周一用 Claude 写方案，周二换豆包改表格，周三开终端里的编程 Agent 做原型——换 AI 的时候，你不用再把背景、偏好、做到哪了重新讲一遍，也不用担心 AI 偷偷把自己的猜测当成你说过的规矩。
 
 > 它的信条就一句话：**「AI 提议，人拍板」（agents propose, the chair decides）。**
 
