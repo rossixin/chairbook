@@ -1,7 +1,7 @@
 {
   "name": "chairbook",
   "version": "0.2.0",
-  "description": "One shared notebook for all your AIs — local Markdown memory, handoffs, project boards & owner approval across Claude, ChatGPT, Doubao, CLI or GUI agents. Zero dependencies.",
+  "description": "One shared notebook for any agent that can read files — local Markdown memory, handoffs, project boards & owner approval. Zero dependencies.",
   "type": "module",
   "bin": {
     "chairbook": "bin/chairbook.mjs"

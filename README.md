@@ -1,6 +1,6 @@
 # chairbook — one shared notebook for all your AIs
 
-**Switch between Claude, ChatGPT, Doubao, Kimi, Kiro, Cursor, Codex or terminal agents without re-telling your story, losing half-finished work, or letting an AI rewrite your preferences behind your back.**
+**Any agent that can read a file picks up where the last one stopped — Claude, ChatGPT, Doubao, Kimi, Kiro, Cursor, Codex or a terminal agent — without re-telling your story, losing half-finished work, or letting an AI rewrite your preferences behind your back.**
 
 > **Agents propose, the chair decides.** AI 提议，你拍板。
 > [中文说明](#中文) · [不懂命令行也能用 / For non-programmers](docs/FOR-NON-PROGRAMMERS.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // chairbook — agents propose, the chair decides
-// 主席账本 —— 给多 Agent 桌面用的「有人把关的记忆 + 交接」
+// 主席账本 —— 给能读本地文件的任意 Agent 用的「有人把关的记忆 + 交接」
 //
 // Any agent that can read files can join. Agents propose; the owner approves.
 // 任何能读文件的 Agent 都能接入；Agent 只提议，人拍板。
