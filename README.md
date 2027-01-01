@@ -99,7 +99,7 @@ Memory tools help AIs remember facts. Orchestrators run agents. chairbook is bui
 | Owner writes directly (append-only, can supersede old IDs) | `chairbook add --kind … --source … --body "…" [--supersedes E-0001]` |
 | Start a handoff baton | `chairbook handoff new --title "…" --goal "…" --next "…" [--by <tool>] [--todo "…"] [--files "…"]` |
 | Claim / update / close a handoff | `chairbook handoff claim <id> --by <tool>` · `chairbook handoff update <id> --by <tool> --done "…" --next "…"` · `chairbook handoff close <id> --by <tool> --summary "…"` |
-| Track projects on one page each | `chairbook board init --project "…" [--dpath "…"]` · `chairbook board open --project "…"` · `chairbook board close --project "…" --by <tool> --now "…" --next "…" --link "…" [--expect <mtime>]` |
+| Track projects on one page each | `chairbook board init --project "…" [--dpath "…"]` · `chairbook board open --project "…"` · `chairbook board close --project "…" --by <tool> --now "…" --next "…" --link "…" [--expect <snapshot>]` |
 | Health check the ledger | `chairbook check` |
 
 A starter workspace is found by walking up from your current folder to a directory containing `.chairbook/`, or via the `CHAIRBOOK_HOME` environment variable. Run `npm test` from a cloned repo to see a simulated two-agent day end to end (in `examples/northwind` you can browse fictional sample boards, handoffs and proposals).
@@ -110,12 +110,12 @@ A starter workspace is found by walking up from your current folder to a directo
 - **Secrets never land in the notebook.** Text matching API-key/token/password patterns (`sk-…`, `ghp_…`, `github_pat_…`, `Bearer …`, etc.) is refused (exit code 3) in proposals and handoff updates alike.
 - **Proposals only.** Max 5 items per proposal. There is no code path in `propose` that writes the ledger; only `add` (owner) and `review` (owner approval) write it. Every review decision appends to a review log and writes a `.receipt.md` receipt file.
 - **Your words outrank AI guesses.** Preferences record `origin` (`owner-said` or `agent-inferred`); an inference cannot silently become your explicit preference.
-- **No silent overwrites during handover.** `handoff claim` refuses to let a second agent take over a handoff touched by someone else within the lease window (default 2 hours) unless given `--force`. Concurrent handoff updates and `board close --expect <mtime>` check file modification times so one agent doesn't overwrite another's newer edit.
+- **No silent overwrites during handover.** `handoff claim` refuses to let a second agent take over a handoff touched by someone else within the lease window (default 2 hours) unless given `--force`. Concurrent handoff updates check file modification times. `board close --expect <snapshot>` compares the *Where/Next content* since your snapshot: a link-only append by another agent is never a conflict, and a real conflict parks your update in `board/_pending/` (surfaced at the next `board open`, folded into the next close) instead of writing error notes into the board. Handoff logs auto-rotate older entries into `handoff/_archive/` so the active file stays one screen; hand-written extra sections are preserved.
 - **Owner's section stays the owner's.** `board close` updates *Where things stand*, *Next* and the *This session's output* log, while keeping the `Owner's word` section intact.
 
 ## Status & roadmap
 
-Version `0.2.0`, MIT licensed, zero dependencies. Extracted from a real personal multi-agent setup running across desktop and CLI tools on Windows, then hardened with concurrent-write and secret checks.
+Version `0.2.1`, MIT licensed, zero dependencies. Extracted from a real personal multi-agent setup running across desktop and CLI tools on Windows, then hardened with concurrent-write and secret checks.
 
 - **Next up:** hook recipes ([#1](https://github.com/rossixin/chairbook/issues/1)), automatic rule files on `init` ([#2](https://github.com/rossixin/chairbook/issues/2)), ledger volume rotation ([#3](https://github.com/rossixin/chairbook/issues/3)), read-only MCP ([#4](https://github.com/rossixin/chairbook/issues/4)), switch-agent benchmark ([#5](https://github.com/rossixin/chairbook/issues/5)).
 - **For non-programmers & everyday work:** a "Waiting on me" one-page summary ([#13](https://github.com/rossixin/chairbook/issues/13)), protecting overlapping non-code file scopes ([#12](https://github.com/rossixin/chairbook/issues/12)), and better onboarding.
@@ -171,7 +171,7 @@ npx chairbook start --write    # 生成开工卡 CARD.md
 
 ### 当前状态与想请你帮忙的地方
 
-当前版本 `0.2.0`，MIT 开源协议，零外部依赖。现在它还是一套轻量的本地文件夹加命令行工具，还不是开箱即用的图形界面软件。不过，我们把「不懂命令行的人也能用得顺」放在了最高优先级。
+当前版本 `0.2.1`，MIT 开源协议，零外部依赖。现在它还是一套轻量的本地文件夹加命令行工具，还不是开箱即用的图形界面软件。不过，我们把「不懂命令行的人也能用得顺」放在了最高优先级。
 
 - **如果你是非技术用户**：欢迎在这个帖子里讲讲你平时怎么在几个 AI 之间来回接力，完全不用贴代码，中文英文都行：👉 **[讲讲你的使用场景 (#8)](https://github.com/rossixin/chairbook/issues/8)**，或者去 [Discussions](https://github.com/rossixin/chairbook/discussions) 随便聊。
 - **如果你想贡献开源（哪怕完全不会写代码）**：帮忙写大白话术语表、Obsidian 使用指南、聊天提示词模板都非常欢迎。可以从 [`good first issue`](https://github.com/rossixin/chairbook/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) 标签里的任务开始（比如 [#9](https://github.com/rossixin/chairbook/issues/9)、[#10](https://github.com/rossixin/chairbook/issues/10)、[#11](https://github.com/rossixin/chairbook/issues/11)），详见 [贡献指南](CONTRIBUTING.md)。

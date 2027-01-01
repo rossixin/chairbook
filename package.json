@@ -1,6 +1,6 @@
 {
   "name": "chairbook",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Shared local memory for any AI agent — a plain-Markdown brain with project boards, handoffs & owner approval. Zero dependencies.",
   "type": "module",
   "bin": {

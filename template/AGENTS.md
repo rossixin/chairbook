@@ -18,8 +18,8 @@ You are ready when you can say: what we are doing, how far along, where we are s
 ## Stop / 收工
 
 1. Work in progress → `chairbook handoff update <id> --by <you> --done "…" --next "…"` (new work: `handoff new`; finished: `handoff close`). Can't run commands? Edit `handoff/*.md` by hand following `handoff/README.md`.
-2. **Working on a board project?** `chairbook board close --project "<name>" --by <you> --now "…" --next "…" --link "[[result file]]"` — this overwrites "where things stand"/"next" (they are current-state, not history) and appends a link to this session's output. Pass `--expect <mtime>` from `board open` so a conflicting write is caught, never silently clobbered.
-   **在推进看板项目？** 用上面的 `board close` 回写"现在到哪了/下一步"，并追加本轮成果链接。带上 `board open` 给的 `--expect <mtime>`，这样被别人改过时会被发现，不会被静默覆盖。
+2. **Working on a board project?** `chairbook board close --project "<name>" --by <you> --now "…" --next "…" --link "[[result file]]"` — this overwrites "where things stand"/"next" (they are current-state, not history) and appends a link to this session's output. Pass `--expect <snapshot>` from `board open`: a link-only append by another agent never conflicts; if Where/Next really changed, your update is parked in `board/_pending/` and shown at the next `board open` — fold it into your close, never overwrite blindly.
+   **在推进看板项目？** 用上面的 `board close` 回写"现在到哪了/下一步"，并追加本轮成果链接。带上 `board open` 给的 `--expect <snapshot>`：别人只追加成果链接不算冲突；若进展栏真的变了，你的更新会停放在 `board/_pending/` 并在下次 `board open` 置顶显示——把它合并进你的收工总结，不要盲目覆盖。
 3. Worth keeping (≤5 items, each with a source) → `chairbook propose --tool <you> --kind fact|lesson|preference --source "…" --body "…"`. Proposals only; **the owner approves** (`chairbook review`).
 
 ## Never / 不要

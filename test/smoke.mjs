@@ -96,15 +96,38 @@ const bp = path.join(W, 'board', 'Booking-Widget.md');
 const boardText = fs.readFileSync(bp, 'utf8');
 assert(boardText.includes('Slot picker UI wired') && boardText.includes('Ship to staging') && boardText.includes('2026-12-23-slot-picker-done'), 'board page has the new state and a linked output, not inline prose');
 assert(boardText.includes("Owner's word"), "board page keeps the owner's-word section intact");
-b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--expect', mtimeMatch[1], '--now', 'should not land'],
-  { expect: 3, label: 'board close refuses a stale --expect (file changed since that mtime)' });
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--expect', mtimeMatch[1], '--now', 'should not land', '--link', 'stale-link'],
+  { label: 'stale --expect parks now/next instead of failing' });
 const afterStale = fs.readFileSync(bp, 'utf8');
 assert(afterStale.includes('Slot picker UI wired'), 'stale close did not clobber "where things stand"');
-assert(afterStale.includes('CONFLICT'), 'stale close left a conflict note instead of silently dropping the write');
+assert(!afterStale.includes('CONFLICT'), 'no conflict note is written into the board');
+assert(!afterStale.includes('should not land'), 'stale now/next is parked, not written into Where');
+assert(afterStale.includes('stale-link'), 'append-only links land even on a stale snapshot');
+const pendingPath = path.join(W, 'board', '_pending', 'Booking-Widget.md');
+assert(fs.existsSync(pendingPath) && fs.readFileSync(pendingPath, 'utf8').includes('should not land'), 'stale now/next parked in board/_pending');
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--expect', mtimeMatch[1], '--now', 'should not land', '--link', 'stale-link-2'],
+  { label: 'retrying the same stale close does not duplicate the parked update' });
+assert((fs.readFileSync(pendingPath, 'utf8').match(/should not land/g) || []).length === 1, 'parked update deduplicated on retry');
+const openP = b(['board', 'open', '--project', 'Booking Widget'], { label: 'board open shows parked updates' });
+assert(openP.stdout.includes('Pending board updates') && openP.stdout.includes('should not land'), 'open surfaces parked updates to the next agent');
 const open2 = b(['board', 'open', '--project', 'Booking Widget'], { label: 'board open (after a write)' });
 const mtime2 = /snapshot mtime (\d+(?:\.\d+)?)/.exec(open2.stdout);
 b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--expect', mtime2[1], '--now', 'Slot picker demo-ready', '--next', 'Prep the demo'], { label: 'board close with the fresh --expect succeeds' });
 assert(fs.readFileSync(bp, 'utf8').includes('Slot picker demo-ready'), 'fresh close replaces where things stand');
+assert(!fs.existsSync(pendingPath), 'a successful state close consumes the parked updates');
+assert(fs.readFileSync(path.join(W, 'board', '_archive', 'Booking-Widget.md'), 'utf8').includes('should not land'), 'parked updates preserved in the archive, nothing deleted');
+// root fix: a link-only append by another agent changes mtime but must NOT conflict
+const open3 = b(['board', 'open', '--project', 'Booking Widget'], { label: 'board open (baseline for link-only interleave)' });
+const m3 = /snapshot mtime (\d+(?:\.\d+)?)/.exec(open3.stdout);
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'claude-code', '--link', 'interleaved-link'], { label: 'another agent appends a link only' });
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--expect', m3[1], '--now', 'State after link-only interleave', '--next', 'Keep going'], { label: 'link-only interleave is not a conflict (root fix)' });
+assert(fs.readFileSync(bp, 'utf8').includes('State after link-only interleave'), 'Where updated despite mtime change from a link-only append');
+// external touch (sync software / editor re-save) with unchanged content must not conflict either
+const open4 = b(['board', 'open', '--project', 'Booking Widget'], { label: 'board open (baseline for external touch)' });
+const m4 = /snapshot mtime (\d+(?:\.\d+)?)/.exec(open4.stdout);
+fs.writeFileSync(bp, fs.readFileSync(bp, 'utf8'));
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--expect', m4[1], '--now', 'State after external touch', '--next', 'Keep going'], { label: 'external touch with unchanged content is not a conflict' });
+assert(fs.readFileSync(bp, 'utf8').includes('State after external touch'), 'Where updated despite an external no-op touch');
 // the owner may write any markdown in Owner's word, including a "## " heading — it must survive an agent's close
 fs.writeFileSync(bp, fs.readFileSync(bp, 'utf8').replace("## Owner's word\n", "## Owner's word\n2026-12-24 · 先做 A\n\n## 我的补充要求\n- 不要动这个标题\n"));
 b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--now', 'Slot picker demo-ready', '--next', 'Prep the demo, after A'], { label: 'board close after the owner wrote a heading' });
@@ -132,6 +155,25 @@ assert(s2.stdout.includes('## Boards') && s2.stdout.includes('Booking-Widget'), 
 b(['handoff', 'update', 'Slot picker', '--by', 'kiro', '--status', 'activ'], { expect: 2, label: 'a misspelled handoff status is refused, not silently dropped from the list' });
 b(['board', 'close', '--project', 'No Such Project', '--by', 'kiro', '--now', 'x'], { expect: 2, label: 'board close on an unknown project is refused, not guessed' });
 b(['board', 'open', '--project', 'No Such Project'], { expect: 2, label: 'board open on an unknown project is refused, not guessed' });
+
+// ── handoff: extra sections survive, formal fields, log rotation, close keeps the outcome ──
+const hp = path.join(W, 'handoff', 'Slot-picker-UI.md');
+fs.appendFileSync(hp, '\n## Cross-check notes\n- B: question the timezone assumption\n');
+b(['handoff', 'update', 'Slot picker', '--by', 'kiro', '--board', 'Booking Widget', '--ask', 'ship friday?'], { label: 'handoff update with formal fields keeps extra sections' });
+const hText = fs.readFileSync(hp, 'utf8');
+assert(hText.includes('## Cross-check notes') && hText.includes('question the timezone assumption'), 'extra handoff sections are preserved, not dropped');
+assert(hText.includes('- board: Booking Widget') && hText.includes('- ask: ship friday?'), 'formal board/ask fields live in the header, not smuggled into Log');
+for (let i = 1; i <= 20; i += 1) b(['handoff', 'update', 'Slot picker', '--by', 'kiro', '--log', `note ${i}`], { label: i === 1 ? 'handoff log rotation setup' : undefined });
+const hText2 = fs.readFileSync(hp, 'utf8');
+const hArchive = path.join(W, 'handoff', '_archive', 'Slot-picker-UI.md');
+assert(fs.existsSync(hArchive) && fs.readFileSync(hArchive, 'utf8').includes('created:'), 'oldest handoff log entries moved to handoff/_archive, nothing deleted');
+assert((hText2.split('## Log')[1].split(/^## /m)[0].match(/^- /gm) || []).length <= 15, 'handoff log capped inline');
+assert(hText2.includes('earlier log archived'), 'handoff points to its log archive');
+assert(hText2.includes('## Cross-check notes'), 'extra sections still intact after rotation');
+b(['handoff', 'close', 'Slot picker', '--by', 'kiro', '--summary', 'e2e green, shipped to staging'], { label: 'handoff close keeps the outcome' });
+const hClosed = fs.readFileSync(hp, 'utf8');
+assert(hClosed.includes('- next: done — e2e green, shipped to staging'), 'closed handoff keeps the outcome in next, not a bare dash');
+assert(!hClosed.includes('- ask:'), 'ask cleared on close');
 
 console.log(log.join('\n'));
 console.log(`\n${fail ? `✗ ${fail} failure(s)` : '✓ all passed'}  — workspace: ${W}`);

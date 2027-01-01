@@ -187,6 +187,10 @@ function pendingProposals() {
 
 // ───────────────────────────────────────────────────────────── handoff ────
 const HF = ['id', 'status', 'owner', 'updated', 'goal', 'next', 'blocker', 'files', 'accept'];
+// Optional header fields — rendered only when set, so older files stay byte-identical.
+// They give machine-readable facts (which board, which role, a question for the
+// owner) a formal home instead of smuggling them into Log as `meta:` strings.
+const HF_OPT = ['board', 'role', 'ask'];
 const OPEN = ['active', 'waiting', 'blocked'];
 function parseListBlocks(secText, markerRe, stripRe) {
   const rawNotes = []; const blocks = [];
@@ -205,6 +209,7 @@ function hParse(file) {
   const t = fs.readFileSync(file, 'utf8');
   const h = { file, mtime: fs.statSync(file).mtimeMs, title: ((/^#\s*Handoff:\s*(.+)$/m.exec(t)) || [])[1]?.trim() || path.basename(file, '.md'), f: {} };
   for (const k of HF) h.f[k] = ((new RegExp(`^- ${k}:[ \\t]*(.*)$`, 'm')).exec(t) || [])[1]?.trim() || '';
+  for (const k of HF_OPT) { const v = ((new RegExp(`^- ${k}:[ \\t]*(.*)$`, 'm')).exec(t) || [])[1]?.trim(); if (v) h.f[k] = v; }
   const sec = (n) => ((new RegExp(`^## ${n}[^\\n]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm')).exec(t) || [])[1] || '';
   const d = parseListBlocks(sec('Done'), /^- \[[xX]\]/, /^- \[[xX]\]/);
   const td = parseListBlocks(sec('Todo'), /^- \[ \]/, /^- \[ \]/);
@@ -221,7 +226,8 @@ function listLines(raw, items, marker, emptyText) {
   return body.length ? body : (emptyText ? [emptyText] : []);
 }
 function hRender(h) {
-  return [`# Handoff: ${h.title}`, '', ...HF.map((k) => `- ${k}: ${h.f[k] || (k === 'blocker' ? 'none' : '')}`), '',
+  return [`# Handoff: ${h.title}`, '', ...HF.map((k) => `- ${k}: ${h.f[k] || (k === 'blocker' ? 'none' : '')}`),
+    ...HF_OPT.filter((k) => h.f[k]).map((k) => `- ${k}: ${h.f[k]}`), '',
     '## Done', ...listLines(h.doneRaw, h.done, '- [x] ', '(none yet)'), '',
     '## Todo', ...listLines(h.todoRaw, h.todo, '- [ ] ', '(none)'), '',
     '## Log (append-only)', ...listLines(h.logRaw, h.log, '- ', ''), ''].join('\n');
@@ -233,14 +239,28 @@ function hFind(q) {
   if (hit.length !== 1) die(hit.length ? `"${q}" matches ${hit.length}: ${hit.map((h) => h.f.id).join(', ')}` : `no handoff "${q}"`);
   return hit[0];
 }
+// Keep the active handoff small enough to read in one screen: oldest log
+// entries move verbatim to handoff/_archive/<file>.md — nothing is deleted.
+const HANDOFF_LOG_MAX = 15;
 function hSave(h, expect) {
-  const body = hRender(h);
-  if (CRED.test(body)) die('looks like a secret — handoffs are read by many tools, refusing', 3);
   if (expect !== undefined && fs.statSync(h.file).mtimeMs !== expect) die('someone else changed this handoff after you read it — show it again, then retry', 3);
   const cur = fs.existsSync(h.file) ? fs.readFileSync(h.file, 'utf8') : '';
-  const extra = cur.split(/\r?\n/).filter((l) => /^##\s+/.test(l) && !/^##\s+(Done|Todo|Log)\b/.test(l));
-  if (extra.length) die(`handoff has extra section "${extra[0].trim()}" that an update would drop — move that text into Log first (nothing written)`, 3);
-  atomicWrite(h.file, body);
+  // Extra sections written by hand (cross-check notes, context, …) are kept
+  // verbatim at the end of the file — an update never drops text it doesn't model.
+  const extras = cur.split(/^## /m).slice(1).filter((b) => !/^(Done|Todo|Log)\b/.test(b)).map((b) => `## ${b.replace(/\s+$/, '')}`);
+  const render = () => `${[hRender(h).replace(/\s+$/, ''), ...extras].join('\n\n')}\n`;
+  if (CRED.test(render())) die('looks like a secret — handoffs are read by many tools, refusing', 3);
+  if (h.log.length > HANDOFF_LOG_MAX) {
+    const overflow = h.log.slice(0, h.log.length - HANDOFF_LOG_MAX);
+    h.log = h.log.slice(-HANDOFF_LOG_MAX);
+    const archiveDir = path.join(P.handoff, '_archive');
+    fs.mkdirSync(archiveDir, { recursive: true });
+    const base = path.basename(h.file);
+    fs.appendFileSync(path.join(archiveDir, base), `\n<!-- compacted ${stamp()} — ${overflow.length} log entr${overflow.length === 1 ? 'y' : 'ies'} moved from handoff/${base}, nothing deleted -->\n${overflow.map((x) => `- ${x}`).join('\n')}\n`, 'utf8');
+    const pointer = `(earlier log archived — see handoff/_archive/${base})`;
+    h.logRaw = h.logRaw && !h.logRaw.includes(pointer) ? `${pointer}\n${h.logRaw}` : pointer;
+  }
+  atomicWrite(h.file, render());
 }
 
 // ───────────────────────────────────────────────────────────── board ─────
@@ -338,6 +358,27 @@ function compactBoardLog(slug, sec) {
   fs.appendFileSync(archiveFile, `\n${header}\n${overflow.join('\n')}\n`, 'utf8');
   sec[BOARD_SECTIONS[3]] = [...notes, `(earlier entries archived — see board/_archive/${slug}.md)`, '', ...kept].join('\n');
 }
+
+// Concurrency, fixed at the root: a whole-file mtime check treated an
+// append-only `--link` by another agent as a conflict, wrote an English
+// CONFLICT note into the board and exited non-zero — so callers retried and
+// the note duplicated, while `board open` never showed it. Now:
+//   · conflict = the two current-state sections (Where/Next) actually changed
+//     since the caller's snapshot (tracked by hash in .chairbook/board-state.json);
+//   · `--link` always appends, it can never conflict;
+//   · a real conflict parks now/next in board/_pending/<slug>.md, surfaced at
+//     the top of the next `board open`, consumed into the archive on the next
+//     successful state close. No note in the board, no error-code retry loop.
+const stateFile = HOME && path.join(HOME, '.chairbook', 'board-state.json');
+const boardHash = (sec) => crypto.createHash('sha1').update(`${(sec[BOARD_SECTIONS[0]] || '').trim()}\n${(sec[BOARD_SECTIONS[1]] || '').trim()}`).digest('hex').slice(0, 12);
+function stateJournal() { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return {}; } }
+function recordState(slugName, mtime, hash) {
+  const j = stateJournal(); const list = (j[slugName] || []).filter((e) => e.mtime !== mtime);
+  list.push({ mtime, hash }); j[slugName] = list.slice(-30);
+  fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+  atomicWrite(stateFile, JSON.stringify(j));
+}
+const pendingFile = (slugName) => path.join(BOARD_DIR, '_pending', `${slugName}.md`);
 
 // ───────────────────────────────────────────────────────────── start card ─
 const Q5 = [['Doing', 'What are we doing'], ['Done so far', 'How far along'], ['Blocked on', 'Where are we stuck'], ['Next', "What's next"], ['Not doing', 'Decided not to do']];
@@ -499,6 +540,7 @@ async function main() {
       fs.mkdirSync(P.handoff, { recursive: true });
       const d = today().replace(/-/g, ''); const n = hAll().filter((h) => h.f.id.startsWith(`H-${d}-`)).reduce((mx, h) => Math.max(mx, Number(h.f.id.split('-').pop()) || 0), 0) + 1;
       const h = { file: path.join(P.handoff, `${slug(title)}.md`), title, f: { id: `H-${d}-${String(n).padStart(2, '0')}`, status: typeof one(A.block) === 'string' ? 'blocked' : 'active', owner: by, updated: stamp(), goal, next, blocker: one(A.block) || 'none', files: one(A.files) || '', accept: one(A.accept) || '' }, done: [], todo: many(A.todo), log: [line(`created: ${goal}`)] };
+      for (const k of HF_OPT) { const v = one(A[k]); if (typeof v === 'string' && v.trim()) h.f[k] = v.trim(); }
       if (fs.existsSync(h.file)) die(`exists: ${h.file}`);
       hSave(h); refreshCard(); console.log(`✓ ${h.f.id} ${path.relative(HOME, h.file)}`); return;
     }
@@ -515,7 +557,8 @@ async function main() {
       if (A.unblock) { h.f.blocker = 'none'; if (h.f.status === 'blocked') h.f.status = 'active'; notes.push('unblocked'); }
       if (typeof one(A.status) === 'string') { const st = one(A.status); if (!['active', 'waiting', 'blocked', 'done', 'dropped'].includes(st)) die(`status must be active|waiting|blocked|done|dropped (got "${st}")`); h.f.status = st; notes.push(`status → ${h.f.status}`); }
       if (typeof one(A.files) === 'string') { h.f.files = one(A.files); notes.push('files updated'); }
-      if (sub === 'close') { const s = one(A.summary); if (typeof s !== 'string') die('close needs --summary'); h.f.status = A.drop ? 'dropped' : 'done'; h.f.next = '—'; notes.push(`${A.drop ? 'dropped' : 'closed'}: ${s}`); }
+      for (const k of HF_OPT) { const v = one(A[k]); if (typeof v === 'string') { if (v.trim()) { h.f[k] = v.trim(); notes.push(`${k} → ${h.f[k]}`); } else if (h.f[k]) { delete h.f[k]; notes.push(`${k} cleared`); } } }
+      if (sub === 'close') { const s = one(A.summary); if (typeof s !== 'string') die('close needs --summary'); h.f.status = A.drop ? 'dropped' : 'done'; h.f.next = `${A.drop ? 'dropped' : 'done'} — ${s}`; delete h.f.ask; notes.push(`${A.drop ? 'dropped' : 'closed'}: ${s}`); }
       for (const l of many(A.log)) notes.push(l);
       if (!notes.length) die('nothing to change');
       h.f.updated = stamp(); h.log.push(line(notes.join('; '))); hSave(h, before); refreshCard();
@@ -556,8 +599,13 @@ async function main() {
       if (!fs.existsSync(file)) die(`no board project named "${name}" — \`chairbook board init --project "${name}"\` first, or \`chairbook board list\` to see what exists`);
       const text = fs.readFileSync(file, 'utf8'); const sec = parseBoardSections(text); const meta = readBoardMeta(text);
       const mtime = fs.statSync(file).mtimeMs;
+      // Register the baseline so a later close can tell a real Where/Next change
+      // from an external touch (sync software, editors) that left content intact.
+      recordState(boardSlug(name), mtime, boardHash(sec));
       console.log(`# Opening: ${name}`);
-      console.log(`(last updated ${meta.updated || 'never'}${meta.by ? ` by ${meta.by}` : ''}; snapshot mtime ${mtime} — pass this to \`board close --expect ${mtime}\` to detect a conflicting write)\n`);
+      console.log(`(last updated ${meta.updated || 'never'}${meta.by ? ` by ${meta.by}` : ''}; snapshot mtime ${mtime} · state ${boardHash(sec)} — pass either to \`board close --expect\` to detect a conflicting write)\n`);
+      const pf = pendingFile(boardSlug(name));
+      if (fs.existsSync(pf)) console.log(`⚠ Pending board updates from other agents — their Where/Next writes arrived after a newer close and were parked instead of overwriting. Fold them into your own --now/--next; they are archived automatically when you close with now/next:\n\n${fs.readFileSync(pf, 'utf8').trim()}\n`);
       console.log(`## ${BOARD_SECTIONS[0]}\n${(sec[BOARD_SECTIONS[0]] || '(nothing yet)').trim()}\n`);
       console.log(`## ${BOARD_SECTIONS[1]}\n${(sec[BOARD_SECTIONS[1]] || '(nothing yet)').trim()}\n`);
       console.log(`## ${BOARD_SECTIONS[2]} (read-only — do not write here)\n${(sec[BOARD_SECTIONS[2]] || '(nothing yet)').trim()}`);
@@ -575,21 +623,44 @@ async function main() {
       if (typeof now !== 'string' && typeof next !== 'string' && !many(A.link).length) die('close needs at least one of --now, --next, --link (nothing to write)');
       const expect = one(A.expect);
       const text = fs.readFileSync(file, 'utf8'); const mtime = fs.statSync(file).mtimeMs;
-      const conflict = expect !== undefined && String(mtime) !== String(expect);
       const sec = parseBoardSections(text); const meta = readBoardMeta(text);
-      if (conflict) {
-        const note = `- ${stamp()} · ${by} · CONFLICT: file changed since open (wanted to set now="${flat(now || '')}" next="${flat(next || '')}") — left here instead of overwriting, please reconcile by hand`;
-        sec[BOARD_SECTIONS[3]] = `${(sec[BOARD_SECTIONS[3]] || '').replace('(none yet)', '').trim()}\n${note}`.trim();
-        atomicWrite(file, renderBoard(name, meta, sec));
-        die(`conflict: ${path.relative(HOME, file)} changed after you opened it — did not overwrite "where things stand"/"next"; logged a conflict note under "This session's output" instead. Re-open and reconcile.`, 3);
+      const slugName = boardSlug(name); const hash = boardHash(sec);
+      // Stale only when Where/Next actually changed since the caller's snapshot.
+      // A link-only append by another agent changes mtime but not the hash — not a conflict.
+      let stale = false;
+      if (expect !== undefined && String(mtime) !== String(expect) && String(hash) !== String(expect)) {
+        const base = (stateJournal()[slugName] || []).find((e) => String(e.mtime) === String(expect) || e.hash === String(expect));
+        stale = !base || base.hash !== hash;
       }
-      if (typeof now === 'string') sec[BOARD_SECTIONS[0]] = flat(now);
-      if (typeof next === 'string') sec[BOARD_SECTIONS[1]] = flat(next);
+      const wantsState = typeof now === 'string' || typeof next === 'string';
+      const pf = pendingFile(slugName);
+      if (stale && wantsState) {
+        const lines = [typeof now === 'string' ? `- now: ${flat(now)}` : null, typeof next === 'string' ? `- next: ${flat(next)}` : null].filter(Boolean);
+        const prev = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8') : '';
+        if (!lines.every((l) => prev.includes(l))) {
+          fs.mkdirSync(path.dirname(pf), { recursive: true });
+          fs.appendFileSync(pf, `${prev ? '\n' : ''}${[`### ${stamp()} · ${by}`, ...lines].join('\n')}\n`, 'utf8');
+        }
+      }
+      if (!stale) {
+        if (typeof now === 'string') sec[BOARD_SECTIONS[0]] = flat(now);
+        if (typeof next === 'string') sec[BOARD_SECTIONS[1]] = flat(next);
+      }
       for (const link of many(A.link)) { const line = `- ${stamp()} · ${by} · ${flat(link)}`; sec[BOARD_SECTIONS[3]] = `${(sec[BOARD_SECTIONS[3]] || '').replace('(none yet)', '').trim()}\n${line}`.trim(); }
-      compactBoardLog(boardSlug(name), sec);
+      compactBoardLog(slugName, sec);
       meta.updated = stamp(); meta.by = by;
       atomicWrite(file, renderBoard(name, meta, sec));
-      console.log(`✓ board updated: ${path.relative(HOME, file)}`); refreshCard(); return;
+      recordState(slugName, fs.statSync(file).mtimeMs, boardHash(sec));
+      if (!stale && wantsState && fs.existsSync(pf)) {
+        // The closing agent saw the parked updates at open and folded them in;
+        // keep them in the archive (nothing deleted), clear the pending slot.
+        const archiveDir = path.join(BOARD_DIR, '_archive'); fs.mkdirSync(archiveDir, { recursive: true });
+        fs.appendFileSync(path.join(archiveDir, `${slugName}.md`), `\n<!-- pending updates consumed ${stamp()} by ${by} — folded into the close above, nothing deleted -->\n${fs.readFileSync(pf, 'utf8').trim()}\n`, 'utf8');
+        fs.unlinkSync(pf);
+      }
+      if (stale && wantsState) console.log(`✓ links appended; Where/Next changed since your snapshot — your now/next was parked in board/_pending/${slugName}.md and will be shown at the top of the next \`board open\` (fold it into that close). Nothing was overwritten.`);
+      else console.log(`✓ board updated: ${path.relative(HOME, file)}`);
+      refreshCard(); return;
     }
 
     die(`unknown: board ${sub} (try: list | init | open | close)`);
@@ -605,6 +676,9 @@ async function main() {
     if (never.length) console.log(`⚠ board: ${never.length}/${names.length} project page(s) never written: ${never.join(', ')}`);
     const conflictFiles = [...(fs.existsSync(BOARD_DIR) ? fs.readdirSync(BOARD_DIR).filter((f) => f.includes('.sync-conflict-')) : []), ...(fs.existsSync(P.handoff) ? fs.readdirSync(P.handoff).filter((f) => f.includes('.sync-conflict-')) : [])];
     if (conflictFiles.length) console.log(`⚠ sync-conflict copies present (ignored in lists): ${conflictFiles.join(', ')}`);
+    const pendDir = path.join(BOARD_DIR, '_pending');
+    const pendBoards = fs.existsSync(pendDir) ? fs.readdirSync(pendDir).filter((f) => f.endsWith('.md')) : [];
+    if (pendBoards.length) console.log(`⚠ board: parked Where/Next updates waiting to be folded in: ${pendBoards.join(', ')} (shown at \`board open\`)`);
     process.exit(bad ? 3 : 0);
   }
   die(`unknown command: ${cmd} (try \`chairbook help\`)`);
