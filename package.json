@@ -1,6 +1,6 @@
 {
   "name": "chairbook",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Relay work across desktop AIs with local Markdown boards, handoffs and owner-approved memory. Zero dependencies.",
   "type": "module",
   "bin": {
@@ -8,12 +8,13 @@
   },
   "files": [
     "bin",
+    "lib",
     "template",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "node test/smoke.mjs"
+    "test": "node test/smoke.mjs && node test/memory.mjs"
   },
   "engines": {
     "node": ">=18"

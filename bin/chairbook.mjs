@@ -7,8 +7,9 @@
 //
 // Zero dependencies. Node 18+. Plain Markdown on disk. MIT.
 //
-//   chairbook init [dir]                      scaffold a workspace
+//   chairbook init [dir]                      scaffold a workspace (incl. DESKTOP_CARD.md for desktop AI apps)
 //   chairbook start [--write]                 the start-of-session card (≈500 words): five questions + open handoffs + pending proposals + lessons
+//   chairbook waiting [--write] [--days N]    read-only one-page "waiting on me" digest (no model calls); --write refreshes INBOX.md
 //   chairbook recall <query> [--kind lesson]  search the ledger (keyword; + semantic if Ollama is up)
 //   chairbook propose --tool T --kind fact|lesson|preference --source S --body B [--origin owner-said|agent-inferred]
 //   chairbook review [--list | --export | --apply FILE] [--dry-run]     owner approves proposals into the ledger
@@ -16,6 +17,10 @@
 //   chairbook board list|init|open|close …                  one status page per project: what/next/owner's word/output
 //   chairbook handoff list|show|new|update|claim|close …                  work in progress that survives switching agents
 //   chairbook check                           verify the ledger is append-only and well-formed
+//   chairbook memory engine show|set … | doctor | mapping   pluggable memory backend: builtin ledger or an external memory system
+//   chairbook cards list|search|verify|add …  experience cards — an index over approved ledger entries, never a second ledger
+//   chairbook retro extract <file> [--propose] failed-project retro → candidate lessons (rule-based, each with a source line)
+//   chairbook checklist tick <file> --item N --mark x|n       tick an exported review checklist from the command line
 //
 // Workspace is found by walking up from cwd to a folder containing .chairbook/, or CHAIRBOOK_HOME.
 
@@ -24,6 +29,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
+import {
+  readMemoryConfig, createEngine, runNode, renderMappingTable,
+  listCards, readCard, searchCards, verifyCards, writeCard,
+  extractLessons, toProposalItems, toCardIntents,
+  parseChecklist, tickChecklist, CARD_TYPES, POLARITY,
+} from '../lib/memory.mjs';
 
 // ───────────────────────────────────────────────────────────── helpers ────
 const argv = process.argv.slice(2);
@@ -76,6 +87,20 @@ const P = HOME && {
 };
 const BOARD_DIR = HOME && path.join(HOME, 'board');
 const cfg = () => ({ owner: 'owner', leaseHours: 2, ollama: { host: 'http://127.0.0.1:11434', model: 'bge-m3' }, ...(fs.existsSync(P.cfg) ? JSON.parse(fs.readFileSync(P.cfg, 'utf8')) : {}) });
+
+// ───────────────────────────────────────────── memory engine (pluggable) ──
+// `memory.engine` picks the backend: builtin (this ledger) or external (an
+// existing memory system on this machine, driven through its own scripts).
+// Default stays builtin, so nothing changes for existing workspaces.
+const memCfg = () => readMemoryConfig(cfg());
+const CARDS_DIR = HOME && path.join(HOME, 'cards');
+function externalEngine() {
+  const c = memCfg();
+  if (c.engine !== 'external') return null;
+  try { return createEngine({ workspace: HOME, config: c }); } catch (e) { die(String(e.message || e)); }
+  return null;
+}
+const pipeOut = (r) => { if (r.stdout) process.stdout.write(r.stdout); if (r.code !== 0) { if (r.stderr || r.error) process.stderr.write(r.stderr || r.error); process.exitCode = r.code; } };
 
 // ───────────────────────────────────────────────────────────── ledger (append-only) ───
 // ## E-0001 · 2026-12-18 09:00 +08:00
@@ -190,7 +215,7 @@ const HF = ['id', 'status', 'owner', 'updated', 'goal', 'next', 'blocker', 'file
 // Optional header fields — rendered only when set, so older files stay byte-identical.
 // They give machine-readable facts (which board, which role, a question for the
 // owner) a formal home instead of smuggling them into Log as `meta:` strings.
-const HF_OPT = ['board', 'role', 'ask'];
+const HF_OPT = ['board', 'role', 'ask', 'parent'];
 const OPEN = ['active', 'waiting', 'blocked'];
 function parseListBlocks(secText, markerRe, stripRe) {
   const rawNotes = []; const blocks = [];
@@ -424,7 +449,7 @@ const by = one(A.by);
 const needBy = () => { if (typeof by !== 'string') die('--by <tool> is required (who is writing: claude-code, kiro, qoder…)'); };
 
 async function main() {
-  if (!cmd || cmd === 'help' || A.help) { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 19).join('\n').replace(/^\/\/ ?/gm, '')); return; }
+  if (!cmd || cmd === 'help' || A.help) { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 20).join('\n').replace(/^\/\/ ?/gm, '')); return; }
 
   if (cmd === 'init') {
     const tplDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'template');
@@ -435,13 +460,128 @@ async function main() {
     for (const d of ['.chairbook', 'memory', 'proposals', 'handoff', 'board']) fs.mkdirSync(path.join(HOME, d), { recursive: true });
     if (!fs.existsSync(path.join(HOME, '.chairbook', 'config.json'))) fs.writeFileSync(path.join(HOME, '.chairbook', 'config.json'), JSON.stringify({ owner: one(A.owner) || 'owner', leaseHours: 2, ollama: { host: 'http://127.0.0.1:11434', model: 'bge-m3' } }, null, 2));
     if (!fs.existsSync(path.join(HOME, 'memory', 'ledger.md'))) fs.writeFileSync(path.join(HOME, 'memory', 'ledger.md'), '# Ledger — append-only. Write with `chairbook add` / `chairbook review`, never by hand.\n', 'utf8');
-    console.log(`✓ chairbook workspace ready: ${HOME}\n  Next: point every agent at AGENTS.md (most tools read it automatically), then \`chairbook start\`.`);
+    // One-page relay card for desktop apps that can read/write files but cannot
+    // run a terminal (issues #9, #11). Rendered from the template with this
+    // workspace's real path so the copy-paste prompts work out of the box.
+    const dcSrc = path.join(tplDir, 'DESKTOP_CARD.md');
+    if (fs.existsSync(dcSrc)) {
+      const cardText = fs.readFileSync(dcSrc, 'utf8').replace(/\{\{WORKSPACE\}\}/g, HOME).replace(/\{\{OWNER\}\}/g, one(A.owner) || '老板');
+      atomicWrite(path.join(HOME, 'DESKTOP_CARD.md'), cardText);
+    }
+    console.log(`✓ chairbook workspace ready: ${HOME}\n  Next: point every agent at AGENTS.md (most tools read it automatically); desktop apps that cannot run commands read DESKTOP_CARD.md (copy-paste start/stop prompts inside). Then \`chairbook start --write\` and \`chairbook waiting --write\`.`);
     return;
   }
 
   if (cmd === 'start') { const c = card(); if (A.write) { refreshCard(); console.log(`✓ wrote ${P.card}`); } else console.log(c); return; }
 
+  if (cmd === 'waiting') {
+    // Read-only one-page digest of everything waiting on the owner (issue #13).
+    // Zero model calls: only reads board/, handoff/, proposals/ and the review log.
+    const days = Number(one(A.days)) > 0 ? Number(one(A.days)) : 7;
+    const L = [`# 待我拍板（生成 ${stamp()} · 只读摘要，零模型调用）`, ''];
+    const counts = { proposals: 0, parked: 0, handoffs: 0, results: 0 };
+
+    // 1) proposals waiting for review
+    const pend = pendingProposals();
+    if (pend.length) {
+      L.push('## 待审提案（等你批准）');
+      for (const p of pend) {
+        const open = p.items.map((it, i) => ({ it, n: i + 1 })).filter((x) => !p.decided.has(x.n));
+        counts.proposals += open.length;
+        L.push(`- \`proposals/${p.file}\`（来自 ${p.tool || '—'}，${open.length} 条）`);
+        for (const { it, n } of open) L.push(`  - #${n} [${it.kind}] ${clip(flat(it.body), 110)}${it.source ? ` — 出处：${clip(flat(it.source), 60)}` : ''}`);
+      }
+      L.push('', '  怎么处理：`chairbook review`（逐条 y/n），或 `chairbook review --export` 在任意 Markdown 编辑器里打勾（`[x]` 批准 / `[n]` 拒绝 / `[ ]` 稍后）再 `chairbook review --apply <清单文件>`。', '');
+    }
+
+    // 1b) external memory engine: pending proposals live in the external memory
+    // system, not in this workspace's proposals/ — the digest must still show them.
+    const mc = memCfg();
+    if (mc.engine === 'external') {
+      let eng = null;
+      try { eng = createEngine({ workspace: HOME, config: mc }); } catch (e) {
+        L.push('## 外挂记忆库待审提案（等你批准）', `- 读取失败：${clip(flat(String(e.message || e)), 160)}`, '');
+      }
+      if (eng) {
+        const reviewScript = path.join(eng.paths.home, 'review.mjs');
+        const r = runNode(reviewScript, ['--list'], { env: eng.env });
+        const m = /待审\s*(\d+)\s*份[^\n]*?(\d+)\s*条/.exec(r.stdout || '');
+        if (m && Number(m[1]) > 0) {
+          counts.proposals += Number(m[2]);
+          L.push('## 外挂记忆库待审提案（等你批准）', `- ${m[1]} 份提案单，共 ${m[2]} 条（${eng.paths.proposalDir}）`, '', `  怎么处理：\`node "${reviewScript}"\` 逐条 y/n，或 \`--export\` 导出清单打勾后 \`--apply\`。`, '');
+        } else if (r.code !== 0) {
+          L.push('## 外挂记忆库待审提案（等你批准）', `- 读取失败：${clip(flat(r.stderr || r.error || r.stdout || ''), 160)}`, '');
+        }
+      }
+    }
+
+    // 2) parked board updates (appended by other agents after a newer close)
+    const pendDir = path.join(BOARD_DIR || '', '_pending');
+    const parked = BOARD_DIR && fs.existsSync(pendDir) ? fs.readdirSync(pendDir).filter((f) => f.endsWith('.md')) : [];
+    if (parked.length) {
+      L.push('## 看板停放更新（已暂存，没覆盖别人的进展）');
+      for (const f of parked) {
+        const slugName = f.replace(/\.md$/, '');
+        const raw = fs.readFileSync(path.join(pendDir, f), 'utf8');
+        const blocks = raw.split(/^### /m).slice(1);
+        if (!blocks.length) { L.push(`- 看板「${slugName}」：${clip(flat(raw), 160)}`); counts.parked += 1; continue; }
+        for (const b of blocks) {
+          const lines = b.split('\n').map((x) => x.trim()).filter(Boolean);
+          const head = lines.shift() || '';
+          counts.parked += 1;
+          L.push(`- 看板「${slugName}」· ${head}：${clip(flat(lines.join(' · ')), 180)}`);
+        }
+      }
+      L.push('', '  怎么处理：`chairbook board open --project "<项目名>"` 看全文；下次成功收工（带 `--now/--next`）会自动把它合并归档。', '');
+    }
+
+    // 3) blocked handoffs and anything with an ask for the owner
+    const openH = hAll().filter((h) => OPEN.includes(h.f.status));
+    const needs = openH.filter((h) => ['blocked', 'waiting'].includes(h.f.status) || h.f.ask || (h.f.blocker && h.f.blocker !== 'none'));
+    if (needs.length) {
+      L.push('## 等你拍板 / 被卡住的交接单');
+      for (const h of needs) {
+        const bits = [`[${h.f.status}] ${h.title}（${h.f.id}，owner ${h.f.owner || '—'}${h.f.board ? `，看板 ${h.f.board}` : ''}）`];
+        if (h.f.ask) bits.push(`问：${h.f.ask}`);
+        if (h.f.blocker && h.f.blocker !== 'none') bits.push(`卡在：${h.f.blocker}`);
+        L.push(`- ${bits.join(' — ')}`);
+        L.push(`  next: ${h.f.next || '—'}`);
+        counts.handoffs += 1;
+      }
+      L.push('', '  怎么处理：`chairbook handoff show <id>` 看全文；回答用 `chairbook handoff update <id> --by <你> --status active --ask "" --log "老板答复：…"` 把单子恢复进行中。', '');
+    }
+
+    // 4) recent deliverables (handoffs closed within N days), with file existence
+    const recent = hAll().map((h) => {
+      const t = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(h.f.updated || '');
+      const when = t ? new Date(`${t[1]}T${t[2]}:00`).getTime() : NaN;
+      return { h, age: Number.isFinite(when) ? (Date.now() - when) / 864e5 : Infinity };
+    }).filter((x) => x.h.f.status === 'done' && x.age <= days).sort((a, b) => String(b.h.f.updated).localeCompare(String(a.h.f.updated)));
+    if (recent.length) {
+      L.push(`## 近 ${days} 天新成果`);
+      for (const { h } of recent) {
+        const sum = (h.f.next || '').replace(/^done\s*[—-]\s*/i, '');
+        const files = (h.f.files || '').split(';').map((s) => s.trim()).filter(Boolean);
+        const fdesc = files.length ? files.map((f) => `${f}（${fs.existsSync(f) ? '存在' : '缺失'}）`).join('；') : '未登记成果文件';
+        L.push(`- ${h.title}（${h.f.id}，${h.f.owner || '—'}，${h.f.updated}）：${clip(sum || '（无摘要）', 140)}`);
+        L.push(`  成果：${fdesc}`);
+        counts.results += 1;
+      }
+      L.push('');
+    }
+
+    if (!counts.proposals && !counts.parked && !counts.handoffs && !counts.results) L.push('（现在没有等你拍板的事）', '');
+    const summary = `待审提案 ${counts.proposals} 条 · 等拍板/阻塞交接单 ${counts.handoffs} 件 · 看板停放更新 ${counts.parked} 段 · 近 ${days} 天新成果 ${counts.results} 件`;
+    if (A.write) {
+      atomicWrite(path.join(HOME, 'INBOX.md'), `${L.join('\n').trim()}\n`);
+      console.log(`✓ wrote ${path.join(HOME, 'INBOX.md')} — ${summary}`);
+    } else { console.log(L.join('\n').trim()); }
+    return;
+  }
+
   if (cmd === 'recall') {
+    const eng = externalEngine();
+    if (eng) { pipeOut(eng.recall(A._.slice(1).join(' '), { lessons: one(A.kind) === 'lesson', all: !!A.all, id: one(A.id), file: one(A.file) })); return; }
     const q = A._.slice(1).join(' ');
     const kind = one(A.kind);
     const res = await recall(q, { kind, all: !!A.all, top: Number(one(A.top)) || 8 });
@@ -451,6 +591,14 @@ async function main() {
   }
 
   if (cmd === 'add') {
+    const eng = externalEngine();
+    if (eng) {
+      pipeOut(eng.add({
+        item: { kind: one(A.kind), body: one(A.body), source: one(A.source), origin: one(A.origin), by: by || cfg().owner, approved: `${cfg().owner} ${today()}`, supersedes: one(A.supersedes) },
+        allowDirectWrite: !!A['allow-direct-write'],
+      }));
+      return;
+    }
     const id = append({ kind: one(A.kind), text: one(A.body), source: one(A.source), origin: one(A.origin), by: by || cfg().owner, approved: `${cfg().owner} ${today()}`, supersedes: one(A.supersedes) });
     console.log(`✓ ${id}`); refreshCard(); return;
   }
@@ -463,6 +611,8 @@ async function main() {
     if (kinds.length > 5) die('at most 5 items per proposal — keep only what is worth keeping');
     const items = kinds.map((k, i) => ({ kind: k, body: bodies[i], source: sources[i], origin: k === 'preference' ? (origins.shift() || 'agent-inferred') : '' }));
     for (const it of items) { if (!KINDS.includes(it.kind)) die(`kind must be ${KINDS.join('/')}`); if (CRED.test(it.body + it.source)) die('looks like a secret — refusing', 3); }
+    const eng = externalEngine();
+    if (eng) { pipeOut(eng.propose({ tool: who, items })); return; }
     const dups = await Promise.all(items.map(async (it) => (await recall(it.body, { top: 1 })).find((x) => x.sem !== undefined && x.sem >= 0.72)));
     const name = `${today()}-${slug(who)}-${slug(items[0].body.slice(0, 20))}.md`;
     const L = [`# Proposal`, '', `- tool: ${who}`, `- created: ${stamp()}`, ''];
@@ -476,6 +626,15 @@ async function main() {
   }
 
   if (cmd === 'review') {
+    const eng = externalEngine();
+    if (eng) {
+      // The external memory system owns its own review flow — route to it unchanged.
+      if (A.list) { pipeOut(runNode(path.join(eng.paths.home, 'review.mjs'), ['--list'], { env: eng.env })); return; }
+      if (A.export) { pipeOut(eng.exportChecklist(typeof A.export === 'string' ? A.export : path.join(eng.paths.proposalDir, `审批清单-${today()}.md`))); return; }
+      if (typeof A.apply === 'string') { pipeOut(eng.applyChecklist(A.apply, { dryRun: !!A['dry-run'] })); return; }
+      console.log('external memory engine — run `chairbook review --list` to see what is waiting, then approve through the external system\'s own flow (`--export` / `--apply` work too).');
+      return;
+    }
     const DRY = !!A['dry-run']; const owner = cfg().owner;
     const record = (p, idx, it, decision, id) => { if (!DRY) fs.appendFileSync(P.reviewLog, `${JSON.stringify({ at: new Date().toISOString(), file: p.file, item: idx, decision, id: id || null, kind: it.kind, text: clip(it.body, 100) })}\n`); return { item: idx, decision, id, it }; };
     const write = (p, it) => (DRY ? '(dry-run)' : append({ kind: it.kind, text: it.body, source: `${it.source}; proposal ${p.file}`, origin: it.origin, by: 'chairbook review', approved: `${owner} ${today()}` }));
@@ -664,6 +823,122 @@ async function main() {
     }
 
     die(`unknown: board ${sub} (try: list | init | open | close)`);
+  }
+
+  if (cmd === 'memory') {
+    const sub = A._[1] || 'engine';
+    if (sub === 'mapping') { console.log(renderMappingTable()); return; }
+    if (sub === 'engine') {
+      const action = A._[2] || 'show'; const c = memCfg();
+      if (action === 'show') {
+        console.log(`engine: ${c.engine}`);
+        console.log(c.engine === 'external' ? `home: ${c.external.home}\nproposal dir: ${c.external.proposalDir || path.join(c.external.home, '待转写提案')}` : '(builtin ledger: memory/ledger.md)');
+        return;
+      }
+      if (action === 'set') {
+        const want = A._[3];
+        if (!['builtin', 'external'].includes(want)) die('usage: chairbook memory engine set builtin|external [--home "<dir>"]');
+        const raw = fs.existsSync(P.cfg) ? JSON.parse(fs.readFileSync(P.cfg, 'utf8')) : {};
+        raw.memory = raw.memory || {};
+        raw.memory.engine = want;
+        if (want === 'external') {
+          const home = one(A.home);
+          if (typeof home !== 'string') die('external engine needs --home "<记忆库目录>"');
+          const abs = path.resolve(home);
+          for (const f of ['propose.mjs', 'review.mjs', 'recall.mjs', 'append-entry.mjs']) if (!fs.existsSync(path.join(abs, f))) die(`external home 缺 ${f}：${abs}`);
+          raw.memory.external = { ...(raw.memory.external || {}), home: abs, proposalDir: one(A['proposal-dir']) || path.join(abs, '待转写提案') };
+          if (typeof one(A['semantic-recall']) === 'string') raw.memory.external.semanticRecall = path.resolve(one(A['semantic-recall']));
+          if (typeof one(A.approver) === 'string') raw.memory.external.approver = one(A.approver);
+        }
+        atomicWrite(P.cfg, `${JSON.stringify(raw, null, 2)}\n`);
+        console.log(`✓ memory.engine = ${want}${want === 'external' ? `（home=${raw.memory.external.home}）` : ''}`);
+        return;
+      }
+      die('usage: chairbook memory engine show|set builtin|external [--home "<dir>"]');
+    }
+    if (sub === 'doctor') {
+      const eng = createEngine({ workspace: HOME, config: memCfg() });
+      const d = eng.doctor();
+      for (const l of d.lines) console.log(l);
+      for (const p of d.problems) console.log(`✗ ${p}`);
+      console.log(d.ok ? '✓ one ledger, engine healthy' : '✗ problems found — fix the list above');
+      process.exitCode = d.ok ? 0 : 1; return;
+    }
+    die('usage: chairbook memory engine show|set … | doctor | mapping');
+  }
+
+  if (cmd === 'cards') {
+    const sub = A._[1] || 'list';
+    if (sub === 'list') {
+      const cs = listCards(CARDS_DIR).map(readCard);
+      if (!cs.length) { console.log('no cards yet'); return; }
+      for (const c of cs) console.log(`${c.id} [${c.type}/${c.polarity}] ${c.title}\n   ledger ${c.ledger} · project ${c.project || '—'} · ${c.sourcePath}`);
+      return;
+    }
+    if (sub === 'search') {
+      const hits = searchCards(CARDS_DIR, A._.slice(2).join(' '));
+      if (!hits.length) { console.log('no card matches'); return; }
+      for (const { card: c, hits: n } of hits) console.log(`${c.id} (${n} hit(s)) [${c.type}/${c.polarity}] ${c.title}\n   ${c.points.map((p) => `- ${p}`).join('\n   ')}`);
+      return;
+    }
+    if (sub === 'verify') {
+      const eng = createEngine({ workspace: HOME, config: memCfg() });
+      const v = verifyCards(CARDS_DIR, eng);
+      for (const p of v.problems) console.log(`✗ ${p}`);
+      console.log(v.ok ? `✓ ${v.cards} card(s) verified — every card points at a real ledger entry` : `✗ ${v.problems.length} problem(s) in ${v.cards} card(s)`);
+      process.exitCode = v.ok ? 0 : 1; return;
+    }
+    if (sub === 'add') {
+      const card = {
+        title: one(A.title), ledger: one(A.ledger), type: one(A.type), polarity: one(A.polarity),
+        project: one(A.project), dpath: one(A.dpath), sourcePath: one(A.source),
+        origin: one(A.origin) || 'agent-inferred', points: many(A.point),
+      };
+      if (!card.title || !card.ledger) die(`usage: chairbook cards add --title "…" --ledger E-0001|MEM-0001 --type ${CARD_TYPES.join('|')} --polarity ${POLARITY.join('|')} --dpath "<项目资料目录>" --source "<来源路径>" [--origin owner-said|agent-inferred] [--project "…"] --point "…" [--point "…"]`);
+      const res = writeCard(CARDS_DIR, card, { by: by || 'chairbook' });
+      if (!res.ok) { for (const p of res.problems) console.log(`✗ ${p}`); process.exitCode = 2; return; }
+      console.log(`✓ ${res.card.id} written: ${res.file}`); return;
+    }
+    die('usage: chairbook cards list|search <query>|verify|add …');
+  }
+
+  if (cmd === 'retro') {
+    const sub = A._[1] || 'extract'; const file = A._[2];
+    if (sub !== 'extract' || !file) die('usage: chairbook retro extract <复盘文件.md> [--project "…"] [--dpath "<目录>"] [--max 3] [--propose --tool <name>]');
+    let ex;
+    try { ex = extractLessons({ retroFile: file, project: one(A.project) || '', dpath: one(A.dpath) || '', max: Number(one(A.max)) || 3 }); } catch (e) { die(String(e.message || e)); }
+    console.log(`failure: ${ex.failure.text}（${ex.retroFile}#L${ex.failure.line}）`);
+    if (!ex.candidates.length) { console.log('no lesson candidate worth keeping (0 is a valid answer)'); return; }
+    ex.candidates.forEach((c, i) => console.log(`\n[${i + 1}] ${c.body}\n    from: ${c.sourcePath}（${c.section}）${c.fix ? `\n    fix:  ${c.fix.text}（${c.fix.sourcePath}）` : ''}`));
+    if (A.propose) {
+      const who = one(A.tool) || by;
+      if (typeof who !== 'string') die('--tool <name> is required with --propose (who is proposing)');
+      const items = toProposalItems(ex, { project: one(A.project) || '' });
+      const eng = externalEngine();
+      if (eng) { pipeOut(eng.propose({ tool: who, items })); return; }
+      const name = `${today()}-${slug(who)}-${slug(items[0].body.slice(0, 20))}.md`;
+      const L = ['# Proposal', '', `- tool: ${who}`, `- created: ${stamp()}`, ''];
+      items.forEach((it, i) => { L.push(`### ${i + 1}. ${clip(it.body, 40)}`, `- kind: ${it.kind}`, `- text: ${flat(it.body)}`, `- source: ${flat(it.source)}`, ''); });
+      fs.mkdirSync(P.proposals, { recursive: true });
+      const out = path.join(P.proposals, fs.existsSync(path.join(P.proposals, name)) ? name.replace(/\.md$/, `-${Date.now() % 1e5}.md`) : name);
+      fs.writeFileSync(out, L.join('\n'), 'utf8');
+      console.log(`\n✓ proposal written: ${path.relative(HOME, out)} (${items.length} item(s)) — the owner approves with \`chairbook review\``);
+      refreshCard();
+    }
+    return;
+  }
+
+  if (cmd === 'checklist') {
+    const sub = A._[1]; const file = A._[2];
+    if (sub !== 'tick' || !file) die('usage: chairbook checklist tick <清单文件.md> --item <N> --mark x|n [--item <M> --mark n]');
+    const items = many(A.item), marks = many(A.mark);
+    if (!items.length || items.length !== marks.length) die('give --item <N> --mark <x|n> once per decision (same count)');
+    const decisions = {}; items.forEach((n, i) => { decisions[String(n)] = marks[i]; });
+    let applied;
+    try { applied = tickChecklist(file, decisions); } catch (e) { die(String(e.message || e)); }
+    for (const a of applied) console.log(`✓ ${a.key} → [${a.mark}]`);
+    if (!applied.length) console.log('no matching item — nothing changed');
+    return;
   }
 
   if (cmd === 'check') {

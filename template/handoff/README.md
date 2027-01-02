@@ -15,6 +15,10 @@ One file per piece of work. Header fields describe **now** (edit them); the log 
 - blocker: none | <what is blocking>
 - files: <path; path>
 - accept: <how we know it is done>
+- board: <board project name>          (optional)
+- role: <suggested role, not a brand>   (optional)
+- ask: <one question for the owner>     (optional)
+- parent: <parent handoff id>           (optional — sub-task envelope: parent task id)
 
 ## Done
 - [x] …

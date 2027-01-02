@@ -175,6 +175,44 @@ const hClosed = fs.readFileSync(hp, 'utf8');
 assert(hClosed.includes('- next: done — e2e green, shipped to staging'), 'closed handoff keeps the outcome in next, not a bare dash');
 assert(!hClosed.includes('- ask:'), 'ask cleared on close');
 
+// parent (envelope link to parent task) survives updates and close
+b(['handoff', 'new', '--by', 'boss', '--title', 'Envelope child A', '--goal', 'subtask', '--next', 'do', '--parent', 'H-20270101-99'], { label: 'handoff new with --parent' });
+const childPath = path.join(W, 'handoff', 'Envelope-child-A.md');
+b(['handoff', 'update', 'Envelope child A', '--by', 'agent-b', '--log', 'progress'], { label: 'handoff update preserves parent' });
+assert(fs.readFileSync(childPath, 'utf8').includes('- parent: H-20270101-99'), 'parent header field survives handoff update');
+b(['handoff', 'close', 'Envelope child A', '--by', 'agent-b', '--summary', 'done with proof'], { label: 'child handoff close' });
+assert(fs.readFileSync(childPath, 'utf8').includes('- parent: H-20270101-99'), 'parent header field survives handoff close');
+
+// ── desktop relay card + "waiting on me" digest (issues #9, #11, #13) ──
+const deskCard = path.join(W, 'DESKTOP_CARD.md');
+assert(fs.existsSync(deskCard), 'init generates DESKTOP_CARD.md for desktop apps that cannot run a CLI');
+const dcText = fs.existsSync(deskCard) ? fs.readFileSync(deskCard, 'utf8') : '';
+assert(dcText.includes('开工口令') && dcText.includes('收工口令') && dcText.includes("Owner's word") && dcText.includes(W), 'desktop card has copy-paste start/stop prompts, the red line and the real workspace path');
+assert(!/\{\{WORKSPACE\}\}|\{\{OWNER\}\}/.test(dcText), 'desktop card placeholders are filled in on init');
+
+b(['propose', '--tool', 'desktop-app', '--kind', 'lesson', '--source', 'trial run 2026-12-23', '--body', "Always read Owner's word before editing a board."], { label: 'proposal left pending for the digest' });
+b(['handoff', 'new', '--by', 'desktop-app', '--title', 'Waiting ask item', '--goal', 'check waiting digest', '--next', 'answer owner question', '--ask', 'ship today? A yes / B no', '--board', 'Booking Widget', '--role', 'reviewer', '--parent', 'H-20270101-99'], { label: 'handoff with formal ask/board/role/parent' });
+b(['handoff', 'update', 'Waiting ask item', '--by', 'desktop-app', '--status', 'waiting'], { label: 'handoff marked waiting' });
+const deliverable = path.join(W, 'result.md');
+fs.writeFileSync(deliverable, '# result\n', 'utf8');
+b(['handoff', 'new', '--by', 'desktop-app', '--title', 'Done with file', '--goal', 'deliver', '--next', 'write result', '--files', deliverable], { label: 'deliverable handoff' });
+b(['handoff', 'close', 'Done with file', '--by', 'desktop-app', '--summary', 'result delivered'], { label: 'deliverable handoff closed' });
+const ow = b(['board', 'open', '--project', 'Booking Widget'], { label: 'board open baseline for parked update' });
+const m5 = /snapshot mtime (\d+(?:\.\d+)?)/.exec(ow.stdout);
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'kiro', '--now', 'moving', '--next', 'keep moving'], { label: 'board close moves state' });
+b(['board', 'close', '--project', 'Booking Widget', '--by', 'claude-code', '--expect', m5[1], '--now', 'parked digest update', '--next', 'fold me in'], { label: 'stale close parks an update for the digest' });
+const wt = b(['waiting'], { label: 'waiting digest (read-only, zero model calls)' });
+const wout = wt.stdout;
+assert(wout.includes('待审提案') && wout.includes('Owner') && wout.includes("Always read Owner's word"), 'digest lists pending proposals');
+assert(wout.includes('Waiting ask item') && wout.includes('ship today? A yes / B no'), 'digest lists handoff with ask');
+assert(wout.includes('Payment sandbox') && wout.includes('client has not sent the keys'), 'digest lists blocked handoffs');
+assert(wout.includes('停放更新') && wout.includes('parked digest update'), 'digest lists parked board updates');
+assert(wout.includes('新成果') && wout.includes('Done with file') && wout.includes('存在'), 'digest lists recent deliverables with file existence');
+assert(!fs.existsSync(path.join(W, 'INBOX.md')), 'waiting without --write writes nothing');
+b(['waiting', '--write'], { label: 'waiting --write refreshes INBOX.md' });
+const inbox = path.join(W, 'INBOX.md');
+assert(fs.existsSync(inbox) && fs.readFileSync(inbox, 'utf8').includes('Waiting ask item'), 'INBOX.md written with the digest');
+
 console.log(log.join('\n'));
 console.log(`\n${fail ? `✗ ${fail} failure(s)` : '✓ all passed'}  — workspace: ${W}`);
 process.exit(fail ? 1 : 0);

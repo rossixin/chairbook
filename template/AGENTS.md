@@ -5,6 +5,7 @@ You are joining a **chairbook** workspace. Memory, lessons and work-in-progress 
 
 ## Start / 开工
 
+0. Can't run commands (desktop chat app that can only read/edit files)? Read `DESKTOP_CARD.md` — one page with ready-to-copy start/stop prompts. / 不能跑命令的桌面 App？读 `DESKTOP_CARD.md`（一页纸，含可复制的开工/收工口令）。
 1. Read `CARD.md` (or run `chairbook start` if you can run commands). It answers the five questions, lists work in progress, pending proposals and recent lessons.
    读 `CARD.md`（能跑命令就 `chairbook start`）：五问、做到一半的事、待审提案、最近教训。
 2. **Working on a named project?** `chairbook board open --project "<name>"` first — it prints where that project stands, its next step, and the owner's own notes (prefixed with a date). Never guess which project you are in; if the owner didn't name one, ask, or `chairbook board list` to see what exists.
