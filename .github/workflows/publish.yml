@@ -2,9 +2,15 @@ name: publish
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -20,13 +26,25 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
       - name: Upgrade npm for OIDC trusted publishing
         run: npm install -g npm@latest
-      - name: Check tag matches package.json version
+      - name: Check version and whether npm already has it
+        id: check
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
           PKG="$(node -p "require('./package.json').version")"
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$TAG" != "$PKG" ]; then
-            echo "Tag version ($TAG) does not match package.json version ($PKG)"
-            exit 1
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            if [ "$TAG" != "$PKG" ]; then
+              echo "::error::Tag version ($TAG) does not match package.json version ($PKG)"
+              exit 1
+            fi
           fi
-      - run: npm test
-      - run: npm publish --registry=https://registry.npmjs.org --access public --provenance
+          if npm view "chairbook@$PKG" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "Version $PKG is already on npm; nothing to publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Version $PKG is new; will publish to npm."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        run: npm test
+      - if: steps.check.outputs.skip != 'true'
+        run: npm publish --registry=https://registry.npmjs.org --access public --provenance
