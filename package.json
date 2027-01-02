@@ -1,7 +1,7 @@
 {
   "name": "chairbook",
   "version": "0.2.1",
-  "description": "Shared local memory for any AI agent — a plain-Markdown brain with project boards, handoffs & owner approval. Zero dependencies.",
+  "description": "Relay work across desktop AIs with local Markdown boards, handoffs and owner-approved memory. Zero dependencies.",
   "type": "module",
   "bin": {
     "chairbook": "bin/chairbook.mjs"
